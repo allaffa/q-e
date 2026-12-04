@@ -10,7 +10,8 @@ set(src_lax
     rdiaghg.f90
     transto.f90
     zhpev_drv.f90
-    cdiaghg.f90)
+    cdiaghg.f90
+    la_rocsolver.f90)
 qe_enable_cuda_fortran("${src_lax}")
 
 qe_add_library(qe_lax ${src_lax})
@@ -43,6 +44,12 @@ if(QE_ENABLE_CUDA)
         PRIVATE
             CUDA::cusolver
             CUDA::cublas)
+endif()
+
+if(QE_ENABLE_ROCM)
+    # Lux: rocSOLVER generalized eigensolver for laxlib_[cr]diaghg (la_rocsolver.f90)
+    find_package(rocsolver CONFIG REQUIRED)
+    target_link_libraries(qe_lax PRIVATE roc::rocsolver roc::rocblas)
 endif()
 
 # LAX relies on header files that should be preprocessed

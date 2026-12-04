@@ -23,6 +23,9 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
   !!
   !
   USE laxlib_parallel_include
+#if defined(__OPENMP_GPU) && defined(__ROCBLAS)
+  USE laxlib_rocsolver, ONLY : lax_rocsolver_use, lax_rocsolver_zhegvd
+#endif
   IMPLICIT NONE
   include 'laxlib_kinds.fh'
   !
@@ -48,6 +51,7 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
   !! intra band group communicator
   !
   INTEGER                  :: lwork, nb, mm, info, i, j
+  LOGICAL :: gpu_done
     ! mm = number of calculated eigenvectors
   REAL(DP)                 :: abstol
   INTEGER,     ALLOCATABLE :: iwork(:), ifail(:)
@@ -65,6 +69,17 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
   ! ... only the first processor diagonalizes the matrix
   !
   IF ( me_bgrp == root_bgrp ) THEN
+     !
+     ! ... Lux: large problems on the GPU with rocSOLVER (h, s unchanged),
+     ! ... LAPACK below for small n or if rocSOLVER reports an error
+     gpu_done = .FALSE.
+#if defined(__OPENMP_GPU) && defined(__ROCBLAS)
+     IF ( lax_rocsolver_use( n ) ) THEN
+        CALL lax_rocsolver_zhegvd( n, m, h, s, ldh, e, v, info )
+        gpu_done = ( info == 0 )
+     END IF
+#endif
+     IF ( .NOT. gpu_done ) THEN
      !
      ! ... save the diagonal of input S (it will be overwritten)
      !
@@ -185,6 +200,7 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
      !
      DEALLOCATE( sdiag )
      !
+     END IF ! .NOT. gpu_done
   END IF
   !
   ! ... broadcast eigenvectors and eigenvalues to all other processors
