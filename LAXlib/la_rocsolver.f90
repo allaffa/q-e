@@ -13,8 +13,9 @@
 !   QE_ROCSOLVER=0          disable (always LAPACK)
 !   QE_ROCSOLVER_MIN_N=<n>  smallest matrix order solved on the GPU (default 256)
 !
-#if defined(__OPENMP_GPU) && defined(__ROCBLAS)
 MODULE laxlib_rocsolver
+! Empty in builds without OpenMP offload and rocBLAS (CMake still expects the .mod file).
+#if defined(__OPENMP_GPU) && defined(__ROCBLAS)
   USE iso_c_binding
   IMPLICIT NONE
   PRIVATE
@@ -179,5 +180,5 @@ CONTAINS
     DEALLOCATE( a, b, w, wk, dinfo )
   END SUBROUTINE lax_rocsolver_dsygvd
   !
-END MODULE laxlib_rocsolver
 #endif
+END MODULE laxlib_rocsolver
