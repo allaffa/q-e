@@ -50,7 +50,7 @@ subroutine g_psi (lda, n, m, npol, psi, e)
   ! instead of on the host; otherwise fall through to the host loop below.
   IF ( omp_target_is_present( c_loc(psi), omp_get_default_device() ) /= 0 ) THEN
      !$omp target teams distribute parallel do collapse(3) private(x, denm) &
-     !$omp&   map(to:h_diag(1:n,1:npol), s_diag(1:n,1:npol))
+     !$omp&   map(to:h_diag, s_diag)  ! whole arrays: (1:n,1:npol) is not contiguous when npol=2
      do ipol=1,npol
         do k = 1, m
            do i = 1, n
