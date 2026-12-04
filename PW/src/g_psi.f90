@@ -12,6 +12,10 @@ subroutine g_psi (lda, n, m, npol, psi, e)
   !---------------------------------------------------------------------
   USE kinds
   USE g_psi_mod, ONLY : h_diag, s_diag
+#if defined(__OPENMP_GPU)
+  USE omp_lib,       ONLY : omp_target_is_present, omp_get_default_device
+  USE iso_c_binding, ONLY : c_loc
+#endif
   !
   IMPLICIT NONE
   !
@@ -23,7 +27,7 @@ subroutine g_psi (lda, n, m, npol, psi, e)
   !! number of bands
   INTEGER, intent(in) :: npol
   !! number of polarizations
-  COMPLEX(DP), intent(inout) :: psi(lda, npol, m)
+  COMPLEX(DP), intent(inout), TARGET :: psi(lda, npol, m)
   !! wavefunctions (psi)
   REAL(DP), intent(in) :: e(m)
   !! Kohn-Sham eigenvalues
@@ -41,6 +45,25 @@ subroutine g_psi (lda, n, m, npol, psi, e)
   !
   call start_clock_gpu ('g_psi')
   !
+#if defined(__OPENMP_GPU)
+  ! Lux: when psi is already on the device (Davidson), precondition it there
+  ! instead of on the host; otherwise fall through to the host loop below.
+  IF ( omp_target_is_present( c_loc(psi), omp_get_default_device() ) /= 0 ) THEN
+     !$omp target teams distribute parallel do collapse(3) private(x, denm) &
+     !$omp&   map(to:h_diag(1:n,1:npol), s_diag(1:n,1:npol))
+     do ipol=1,npol
+        do k = 1, m
+           do i = 1, n
+              x = (h_diag(i,ipol) - e(k)*s_diag(i,ipol))*scala
+              denm = 0.5_dp*(1.d0+x+sqrt(1.d0+(x-1)*(x-1.d0)))/scala
+              psi (i, ipol, k) = psi (i, ipol, k) * (1.0_dp / denm)  ! real recip.: no __divdc3 on device
+           enddo
+        enddo
+     enddo
+     call stop_clock ('g_psi')
+     RETURN
+  END IF
+#endif
   !$acc parallel loop collapse(3) present(h_diag, s_diag, psi, e)
   do ipol=1,npol
      do k = 1, m

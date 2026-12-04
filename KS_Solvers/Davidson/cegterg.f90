@@ -478,13 +478,37 @@ SUBROUTINE cegterg( h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
                      ONE, psi(1,nb1), kdmx, .TRUE. )
      !
 #if defined(__OPENMP_GPU)
-     !$omp target update from(psi,ew)
-#endif
+     ! Lux: psi stays on the device; the host round trip is needed only for
+     ! the band-group sum. g_psi then runs on the device (psi is present).
+     IF ( nbgrp > 1 ) THEN
+        !$omp target update from(psi)
+        CALL mp_sum( psi(:,nb1:nbase+notcnv), inter_bgrp_comm )
+        !$omp target update to(psi)
+     END IF
+     ! clean up garbage if there is any
+     IF (npw < npwx) THEN
+        !$omp target teams distribute parallel do collapse(2)
+        DO n = nb1, nbase+notcnv
+           DO i = npw+1, npwx
+              psi(i,n) = ZERO
+           END DO
+        END DO
+     END IF
+     IF (npol == 2) THEN
+        !$omp target teams distribute parallel do collapse(2)
+        DO n = nb1, nbase+notcnv
+           DO i = npwx+npw+1, 2*npwx
+              psi(i,n) = ZERO
+           END DO
+        END DO
+     END IF
+#else
      CALL mp_sum( psi(:,nb1:nbase+notcnv), inter_bgrp_comm )
      !
      ! clean up garbage if there is any
      IF (npw < npwx) CALL dev_memset(psi, ZERO, [npw+1,npwx], 1, [nb1, nbase+notcnv])
      IF (npol == 2)  CALL dev_memset(psi, ZERO, [npwx+npw+1,2*npwx], 1, [nb1, nbase+notcnv])
+#endif
      !
      !$acc end host_data
      CALL stop_clock( 'cegterg:update' )
@@ -502,7 +526,6 @@ SUBROUTINE cegterg( h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      !$acc parallel vector_length(96) 
      !$acc loop gang private(nbn)
 #if defined(__OPENMP_GPU)
-     !$omp target update to(psi,ew)
      !$omp target teams distribute private(nbn)
 #endif
      DO n = 1, notcnv
@@ -1182,12 +1205,11 @@ SUBROUTINE pcegterg(h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      !
      ! ... approximate inverse iteration
      !
-#if defined(__OPENMP_GPU)
-     !$omp target update from(psi(:,nb1:))
-#endif
+     ! Lux: g_psi runs on the device (psi is present); the host copy is
+     ! then refreshed for the host ddot below.
      CALL g_psi_ptr( npwx, npw, notcnv, npol, psi(1,nb1), ew(nb1) )
 #if defined(__OPENMP_GPU)
-     !$omp target update to(psi(:,nb1:))
+     !$omp target update from(psi(:,nb1:))
 #endif
      !
      ! ... "normalize" correction vectors psi(:,nb1:nbase+notcnv) in

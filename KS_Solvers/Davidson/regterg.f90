@@ -445,18 +445,22 @@ SUBROUTINE regterg(  h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
         CALL MYDGEMM2( 'N','N', npw2, notcnv, my_n, 1.D0, hpsi(1,n_start), npwx2, vr(n_start,1),&
                        nvecx, 1.D0, psi(1,nb1), npwx2, .TRUE. )
 #if defined(__OPENMP_GPU)
-     !$omp target update from(psi)
-#endif
+     ! Lux: psi stays on the device; host round trip only for the band-group
+     ! sum. g_psi then runs on the device (psi is present).
+     IF ( nbgrp > 1 ) THEN
+        !$omp target update from(psi)
+        CALL mp_sum( psi(:,nb1:nbase+notcnv), inter_bgrp_comm )
+        !$omp target update to(psi)
+     END IF
+#else
      CALL mp_sum( psi(:,nb1:nbase+notcnv), inter_bgrp_comm )
+#endif
      !$acc end host_data
      !
      CALL stop_clock( 'regterg:update' )
      !
      ! ... approximate inverse iteration
      !
-#if defined(__OPENMP_GPU)
-     !$omp target update from(ew)
-#endif
      CALL g_psi_ptr( npwx, npw, notcnv, 1, psi(1,nb1), ew(nb1) )
      !
      ! ... "normalize" correction vectors psi(:,nb1:nbase+notcnv) in
@@ -468,7 +472,6 @@ SUBROUTINE regterg(  h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      !$acc parallel vector_length(96)
      !$acc loop gang private(nbn)
 #if defined(__OPENMP_GPU)
-     !$omp target update to(psi,ew)
      !$omp target teams distribute parallel do private(nbn)
 #endif
      DO n = 1, notcnv
@@ -1196,12 +1199,11 @@ SUBROUTINE pregterg(h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      !
      ! ... approximate inverse iteration
      !
-#if defined(__OPENMP_GPU)
-     !$omp target update from(psi)
-#endif
+     ! Lux: g_psi runs on the device (psi is present); refresh the host copy
+     ! for the host ddot below.
      CALL g_psi_ptr( npwx, npw, notcnv, 1, psi(1,nb1), ew(nb1) )
 #if defined(__OPENMP_GPU)
-     !$omp target update to(psi)
+     !$omp target update from(psi)
 #endif
      !
      ! ... "normalize" correction vectors psi(:,nb1:nbase+notcnv) in
