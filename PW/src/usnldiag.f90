@@ -30,6 +30,9 @@ SUBROUTINE usnldiag (npw, npol, h_diag, s_diag)
   USE uspp_param,       ONLY: upf, nh, nhm
   USE noncollin_module, ONLY: noncolin, lspinorb
   USE scf,              ONLY: v_of_0
+#if defined(__OPENMP_GPU)
+  USE uspp_init,        ONLY: vkb_on_device
+#endif
   !
   IMPLICIT NONE
   !
@@ -130,6 +133,16 @@ CONTAINS
     !
     IF ( nhm == 0 ) RETURN
     !
+#if defined(__OPENMP_GPU)
+    ! Lux: vkb is current on the device (init_us_2 keeps host and device equal);
+    ! do the npw x nat x nh^2 sum there, return h_diag/s_diag to the host.
+    IF ( npw > 0 ) THEN
+       IF ( vkb_on_device( vkb ) ) THEN
+          CALL usnldiag_k_omp ( )
+          RETURN
+       END IF
+    END IF
+#endif
     !$acc data present ( vkb, deeq, qq_at )
     ALLOCATE( pr1(nhm,nhm), pr2(nhm,nhm) )
     DO nt = 1, ntyp
@@ -169,5 +182,47 @@ CONTAINS
     !$acc end data 
     !
   END SUBROUTINE usnldiag_k
+  !
+#if defined(__OPENMP_GPU)
+  !-----------------------------------------------------------------------
+  SUBROUTINE usnldiag_k_omp ( )
+    !-----------------------------------------------------------------------
+    !! Same sums as usnldiag_k, on the device.
+    REAL(DP), ALLOCATABLE :: pr1(:,:,:), pr2(:,:,:)
+    REAL(DP) :: ar, hs, ss
+    INTEGER :: ig, ih, jh, na, nt, nhnt, offset
+    !
+    ALLOCATE( pr1(nhm,nhm,nat), pr2(nhm,nhm,nat) )
+    DO na = 1, nat
+       pr1(:,:,na) = deeq(1:nhm, 1:nhm, na, current_spin)
+       pr2(:,:,na) = qq_at(1:nhm, 1:nhm, na)
+    END DO
+    !$omp target teams distribute parallel do private(hs, ss, ar, nt, na, nhnt, offset, ih, jh) &
+    !$omp&   map(to: pr1, pr2, ityp, nh, ofsbeta) map(tofrom: h_diag(1:npw,1), s_diag(1:npw,1))
+    DO ig = 1, npw
+       hs = 0.0_DP
+       ss = 0.0_DP
+       DO nt = 1, ntyp
+          nhnt = nh(nt)
+          DO na = 1, nat
+             IF ( ityp(na) == nt ) THEN
+                offset = ofsbeta(na)
+                DO ih = 1, nhnt
+                   DO jh = 1, nhnt
+                      ar = DBLE( vkb(ig, offset+ih) * CONJG( vkb(ig, offset+jh) ) )
+                      hs = hs + pr1(ih,jh,na) * ar
+                      ss = ss + pr2(ih,jh,na) * ar
+                   END DO
+                END DO
+             END IF
+          END DO
+       END DO
+       h_diag(ig,1) = h_diag(ig,1) + hs
+       s_diag(ig,1) = s_diag(ig,1) + ss
+    END DO
+    DEALLOCATE( pr2, pr1 )
+    !
+  END SUBROUTINE usnldiag_k_omp
+#endif
   !
 END SUBROUTINE usnldiag
