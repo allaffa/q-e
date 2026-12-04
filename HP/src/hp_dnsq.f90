@@ -47,6 +47,9 @@ SUBROUTINE hp_dnsq (lmetq0, iter, conv_root, dnsq)
   USE efermi_shift,         ONLY : def
   USE noncollin_module,     ONLY : noncolin, npol, nspin_mag, domag
   USE qpoint_aux,           ONLY : ikmks
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,          ONLY : zgemm_dev
+#endif
   !
   IMPLICIT NONE
   !
@@ -137,6 +140,13 @@ SUBROUTINE hp_dnsq (lmetq0, iter, conv_root, dnsq)
         ! Loop on Hubbard atoms
         proj1 = (0.d0, 0.d0) 
         proj2 = (0.d0, 0.d0) 
+#if defined(__OPENMP_GPU)
+        ! The same products over plane waves on the device, for all projectors.
+        CALL zgemm_dev('C', 'N', nbnd_occ(ikk), nwfcU, npwx*npol, (1.0d0, 0.0d0), &
+             evc,  npwx*npol, swfcatomk, npwx*npol, (0.0d0, 0.0d0), proj1, nbnd)
+        CALL zgemm_dev('C', 'N', nbnd_occ(ikk), nwfcU, npwx*npol, (1.d0, 0.d0), &
+              dpsi,  npwx*npol, swfcatomkpq, npwx*npol, (0.0d0, 0.0d0), proj2, nbnd)
+#else
         DO na = 1, nat
            nt = ityp(na)
            IF (is_hubbard(nt)) THEN
@@ -154,6 +164,7 @@ SUBROUTINE hp_dnsq (lmetq0, iter, conv_root, dnsq)
            ENDIF
            !
         ENDDO
+#endif
 
         !
         CALL mp_sum(proj1, intra_pool_comm)  

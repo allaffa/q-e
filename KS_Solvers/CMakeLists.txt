@@ -58,6 +58,7 @@ set(src_rmmdiis
     qe_enable_cuda_fortran("${src_rmmdiis}")
 
 qe_add_library(qe_kssolver_davidson ${src_davidson})
+target_compile_options(qe_kssolver_davidson PRIVATE "$<$<COMPILE_LANGUAGE:Fortran>:-fcomplex-arithmetic=improved>")
 target_link_libraries(qe_kssolver_davidson
     PRIVATE
         qe_device_lapack
@@ -87,6 +88,7 @@ target_link_libraries(qe_kssolver_cg
 qe_add_library(qe_kssolver_dense ${src_dense})
 target_link_libraries(qe_kssolver_dense
     PRIVATE
+        qe_openmp_fortran
         qe_openacc_fortran
         qe_lax
         qe_utilx
@@ -105,6 +107,7 @@ add_dependencies(qe_kssolver_dense qe_ks_headers)
 qe_add_library(qe_kssolver_paro ${src_paro})
 target_link_libraries(qe_kssolver_paro
     PRIVATE 
+        qe_openmp_fortran
         qe_device_lapack
         qe_openacc_fortran
         qe_kssolver_dense
@@ -115,6 +118,7 @@ target_link_libraries(qe_kssolver_paro
 qe_add_library(qe_kssolver_rmmdiis ${src_rmmdiis})
 target_link_libraries(qe_kssolver_rmmdiis
     PRIVATE
+	qe_openmp_fortran
 	qe_lax
         qe_openacc_fortran
         qe_utilx

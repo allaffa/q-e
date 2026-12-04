@@ -310,6 +310,11 @@ if(QE_ENABLE_OPENMP)
 endif(QE_ENABLE_OPENMP)
 if(QE_ENABLE_OFFLOAD)
     target_compile_definitions(qe_openmp_fortran INTERFACE "$<$<COMPILE_LANGUAGE:Fortran>:__OPENMP_GPU>")
+    if(CMAKE_Fortran_COMPILER_ID MATCHES "LLVMFlang")
+        set(QE_OFFLOAD_ARCH "gfx950" CACHE STRING "AMD GPU architecture for LLVM Flang OpenMP offload")
+        target_compile_options(qe_openmp_fortran INTERFACE "$<$<COMPILE_LANGUAGE:Fortran>:--offload-arch=${QE_OFFLOAD_ARCH}>")
+        target_link_options(qe_openmp_fortran INTERFACE "$<$<LINK_LANGUAGE:Fortran>:-fopenmp;--offload-arch=${QE_OFFLOAD_ARCH}>")
+    endif()
 endif()
 
 ###########################################################

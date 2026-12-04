@@ -263,14 +263,14 @@ set(src_phonon_x PH/phonon.f90)
 qe_enable_cuda_fortran("${src_phonon_x}")
 qe_add_executable(qe_phonon_ph_exe ${src_phonon_x})
 set_target_properties(qe_phonon_ph_exe PROPERTIES OUTPUT_NAME ph.x)
+target_include_directories(qe_phonon_ph_exe PRIVATE
+    $<TARGET_PROPERTY:qe_phonon_ph,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_phonon_ph_exe
     PRIVATE
         qe_openacc_fortran
 	qe_openmp_fortran
 	qe_mpi_fortran
-        qe_pw
-        qe_lax
-        qe_modules
         qe_phonon_ph)
 
 ###########################################################

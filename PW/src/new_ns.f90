@@ -30,6 +30,9 @@ SUBROUTINE new_ns( ns )
   USE symm_base,            ONLY : nsym, irt, t_rev
   USE wvfct,                ONLY : nbnd, npwx, wg
   USE control_flags,        ONLY : gamma_only
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,          ONLY : hub_proj_omp_k, hub_proj_omp_gamma
+#endif
   USE wavefunctions,        ONLY : evc
   USE io_files,             ONLY : nwordwfc, iunwfc, nwordwfcU, iunhub
   USE buffers,              ONLY : get_buffer
@@ -83,7 +86,15 @@ SUBROUTINE new_ns( ns )
         CALL compute_pproj( ik, q_ae, proj )
      ELSE
         IF (nks > 1) CALL get_buffer( wfcU, nwordwfcU, iunhub, ik )
+#if defined(__OPENMP_GPU)
+        IF ( gamma_only ) THEN
+           CALL hub_proj_omp_gamma( npw, nbnd, evc, proj%r )
+        ELSE
+           CALL hub_proj_omp_k( npw, nbnd, evc, proj%k )
+        ENDIF
+#else
         CALL calbec( npw, wfcU, evc, proj )
+#endif
      ENDIF
      !
      ! compute the occupation matrix (ns_{I,s,m1,m2}) of the
@@ -320,6 +331,9 @@ SUBROUTINE new_ns_nc( ns )
   USE symm_base,            ONLY : nsym, irt, time_reversal, t_rev
   USE wvfct,                ONLY : nbnd, npwx, wg
   USE control_flags,        ONLY : gamma_only
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,          ONLY : hub_proj_omp_k
+#endif
   USE wavefunctions,        ONLY : evc
   USE gvect,                ONLY : gstart
   USE io_files,             ONLY : nwordwfc, iunwfc, nwordwfcU, iunhub
@@ -363,6 +377,9 @@ SUBROUTINE new_ns_nc( ns )
      !
      ! make the projection - FIXME: use ZGEMM or calbec instead
      !
+#if defined(__OPENMP_GPU)
+     CALL hub_proj_omp_k( npw, nbnd, evc, proj )
+#else
      DO ibnd = 1, nbnd
         DO i = 1, nwfcU
            proj(i,ibnd) = dot_product(wfcU(1:npwx*npol,i), evc(1:npwx*npol,ibnd))
@@ -370,6 +387,7 @@ SUBROUTINE new_ns_nc( ns )
      ENDDO
      !
      CALL mp_sum( proj, intra_bgrp_comm )
+#endif
      !
      ! compute the occupation matrix
      !

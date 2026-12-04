@@ -29,6 +29,9 @@ SUBROUTINE new_nsg()
   USE symm_base,            ONLY : nsym, irt
   USE wvfct,                ONLY : nbnd, npw, npwx, wg
   USE control_flags,        ONLY : gamma_only
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,          ONLY : hub_proj_omp_k, hub_proj_omp_gamma
+#endif
   USE wavefunctions,        ONLY : evc
   USE io_files,             ONLY : nwordwfc, iunwfc, nwordwfcU, iunhub
   USE buffers,              ONLY : get_buffer
@@ -86,7 +89,15 @@ SUBROUTINE new_nsg()
         !CALL compute_pproj( ik, q_ae, proj )
      ELSE
         IF (nks > 1) CALL get_buffer (wfcU, nwordwfcU, iunhub, ik)
+#if defined(__OPENMP_GPU)
+        IF ( gamma_only ) THEN
+           CALL hub_proj_omp_gamma( npw, nbnd, evc, proj%r )
+        ELSE
+           CALL hub_proj_omp_k( npw, nbnd, evc, proj%k )
+        ENDIF
+#else
         CALL calbec ( npw, wfcU, evc, proj )
+#endif
      ENDIF
      !
      ! compute the phase factors for this k and put the result 
@@ -493,6 +504,9 @@ SUBROUTINE new_nsg_nc()
    USE symm_base,            ONLY : nsym, irt, t_rev
    USE wvfct,                ONLY : nbnd, npw, npwx, wg
    USE control_flags,        ONLY : gamma_only
+#if defined(__OPENMP_GPU)
+   USE hubbard_omp,          ONLY : hub_proj_omp_k
+#endif
    USE wavefunctions,        ONLY : evc
    USE io_files,             ONLY : nwordwfc, iunwfc, nwordwfcU, iunhub
    USE buffers,              ONLY : get_buffer
@@ -553,9 +567,13 @@ SUBROUTINE new_nsg_nc()
          CALL errore('new_nsg', 'Hubbard_projectors = pseudo is not supported',1)
       ELSE
          IF (nks > 1) CALL get_buffer (wfcU, nwordwfcU, iunhub, ik)
+#if defined(__OPENMP_GPU)
+         CALL hub_proj_omp_k( npw, nbnd, evc, proj%k )
+#else
          CALL ZGEMM ('C', 'N', nwfcU, nbnd, npwx*npol, (1.0_DP, 0.0_DP), wfcU, &
                npwx*npol, evc, npwx*npol, (0.0_DP, 0.0_DP),  proj%k, nwfcU)
          CALL mp_sum( proj%k( :, 1:nbnd ), intra_bgrp_comm )
+#endif
       ENDIF
       !
       ! compute the phase factors for this k and put the result 

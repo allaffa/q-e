@@ -44,11 +44,11 @@ qe_add_executable(qe_neb_exe ${src_neb_x})
 set_target_properties(qe_neb_exe 
     PROPERTIES 
         OUTPUT_NAME neb.x)
+target_include_directories(qe_neb_exe PRIVATE
+    $<TARGET_PROPERTY:qe_neb,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_neb_exe
     PRIVATE
-        qe_pw
-        qe_lax
-        qe_modules
         qe_neb)
 
 ###########################################################

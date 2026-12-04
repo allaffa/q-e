@@ -49,6 +49,9 @@ SUBROUTINE adddvhubscf (ipert, ik)
   USE qpoint,        ONLY : xq, ikks, ikqs
   USE units_lr,      ONLY : iuatswfc
   USE noncollin_module,     ONLY : npol
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,   ONLY : zgemm_dev
+#endif
   !  
   IMPLICIT NONE
   !
@@ -63,6 +66,9 @@ SUBROUTINE adddvhubscf (ipert, ik)
   INTEGER ::  i, j, k, nt, l, ih, n, ig, ihubst, ihubst1, ihubst2, &
               nah, m, m1, m2, ibnd, ldim
   COMPLEX(DP), ALLOCATABLE :: dvhubscf(:,:), dvqi(:,:), proj1(:, :)
+#if defined(__OPENMP_GPU)
+  COMPLEX(DP), ALLOCATABLE :: coeff(:,:)
+#endif
   COMPLEX(DP), EXTERNAL :: ZDOTC
   !
   CALL start_clock ( 'adddvhubscf' )
@@ -99,6 +105,41 @@ SUBROUTINE adddvhubscf (ipert, ik)
   CALL get_buffer (swfcatomk, nwordwfcU, iuatswfc, ikk)
   IF (.NOT.lgamma) CALL get_buffer (swfcatomkpq, nwordwfcU, iuatswfc, ikq)
   !
+#if defined(__OPENMP_GPU)
+  !
+  ! The same sums with the two products over plane waves on the device:
+  ! proj1 = <psi|S*phi(k)> for all projectors, then
+  ! dvpsi = dvpsi + S*phi(k+q) * coeff, where coeff collects, for every
+  ! projector m1, the sum over m2 of the Hubbard factors times CONJG(proj1).
+  !
+  ALLOCATE (coeff(nwfcU,nbnd))
+  coeff = (0.d0, 0.d0)
+  proj1 = (0.d0, 0.d0)
+  CALL zgemm_dev('C', 'N', nbnd, nwfcU, npw, (1.0d0, 0.0d0), &
+                 evc, npwx*npol, swfcatomk, npwx*npol, &
+                 (0.0d0, 0.0d0), proj1, nbnd)
+  CALL mp_sum (proj1, intra_bgrp_comm)
+  !
+  DO nah = 1, nat
+     nt = ityp(nah)
+     DO m1 = 1, 2*Hubbard_l(nt)+1
+        ihubst1 = offsetU(nah) + m1
+        DO m2 = 1, 2*Hubbard_l(nt)+1
+           ihubst2 = offsetU(nah) + m2
+           IF (is_hubbard(nt)) coeff(ihubst1,:) = coeff(ihubst1,:) - effU(nt) * &
+                 dnsscf(m1,m2,current_spin,nah,ipert) * CONJG(proj1(:,ihubst2))
+           IF (Hubbard_J0(nt).NE.0.d0) coeff(ihubst1,:) = coeff(ihubst1,:) + Hubbard_J0(nt) * &
+                 dnsscf(m1,m2,op_spin,nah,ipert) * CONJG(proj1(:,ihubst2))
+        ENDDO
+     ENDDO
+  ENDDO
+  !
+  CALL zgemm_dev('N', 'N', npwq, nbnd, nwfcU, (1.0d0, 0.0d0), &
+                 swfcatomkpq, npwx*npol, coeff, nwfcU, &
+                 (1.0d0, 0.0d0), dvpsi, npwx*npol)
+  DEALLOCATE (coeff)
+  !
+#else
   DO nah = 1, nat
      !
      nt = ityp(nah)
@@ -198,6 +239,7 @@ SUBROUTINE adddvhubscf (ipert, ik)
         dvpsi(ig,ibnd) = dvpsi(ig,ibnd) + dvhubscf(ig,ibnd)  
      ENDDO
   ENDDO
+#endif
   !
   DEALLOCATE (proj1)
   DEALLOCATE (dvhubscf)

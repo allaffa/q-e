@@ -57,6 +57,12 @@ MODULE rocblas
     INTEGER :: rocblas_set_stream
     END FUNCTION rocblas_set_stream
 
+    FUNCTION rocblas_hip_device_synchronize() BIND(C,NAME="hipDeviceSynchronize")
+    use iso_c_binding
+    IMPLICIT NONE
+    INTEGER(C_INT) :: rocblas_hip_device_synchronize
+    END FUNCTION rocblas_hip_device_synchronize
+
 
     END INTERFACE
 
@@ -215,11 +221,23 @@ MODULE rocblas
             IMPLICIT NONE
             INTEGER, INTENT(IN) :: stat
             CHARACTER(len=*), INTENT(IN) :: msg
+            INTEGER :: sync_stat
 
             IF (stat /= ROCBLAS_STATUS_SUCCESS) THEN
-                write (0, *) "rocBLAS Error: ", msg
+                write (0, *) "rocBLAS Error: ", msg, " status=", stat
                 CALL rocblas_print_status(stat)
+#if defined(__flang__)
+                CALL backtrace()
+#endif
+                ERROR STOP "rocBLAS call failed"
             END IF; 
+            ! rocBLAS kernels are asynchronous and LLVM's OpenMP runtime does not share
+            ! the HIP stream, so wait before OpenMP reads or updates the results.
+            sync_stat = rocblas_hip_device_synchronize()
+            IF (sync_stat /= 0) THEN
+                write (0, *) "hipDeviceSynchronize failed after ", msg, " status=", sync_stat
+                ERROR STOP "hipDeviceSynchronize failed"
+            END IF
 
         END SUBROUTINE
 
@@ -647,8 +665,8 @@ MODULE rocblas_utils
             IMPLICIT NONE
             INTEGER, INTENT(IN) :: m, n, incx, incy, lda
             REAL(kind=C_DOUBLE), INTENT(IN) :: alpha
-            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(IN) :: x(m), y(n)
-            REAL(kind=C_DOUBLE), INTENT(INOUT) :: A(lda,*)
+            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(IN), TARGET :: x(m), y(n)
+            REAL(kind=C_DOUBLE), INTENT(INOUT), TARGET :: A(lda,*)
             INTEGER :: rm, rn, rincx, rincy, rlda
             INTEGER :: stat
             rm = int(m, kind(rocblas_int))
@@ -672,8 +690,8 @@ MODULE rocblas_utils
             INTEGER, INTENT(IN) :: incx
             INTEGER, INTENT(INOUT) :: incy
             COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(IN) :: alpha
-            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(IN) :: x(n)
-            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(INOUT) :: y(n)
+            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(IN), TARGET :: x(n)
+            COMPLEX(kind=C_DOUBLE_COMPLEX), INTENT(INOUT), TARGET :: y(n)
             INTEGER :: rn, rincx, rincy
             INTEGER :: stat
             rn = int(n, kind(rocblas_int))

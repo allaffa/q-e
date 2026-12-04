@@ -1952,7 +1952,7 @@ SUBROUTINE fft_scatter_many_columns_to_planes_store_omp( dfft, f_in, nr3x, nxx_,
    !
    TYPE (fft_type_descriptor), TARGET, INTENT(in) :: dfft
    INTEGER, INTENT(in)           :: nr3x, nxx_, isgn, ncp_ (:), npp_ (:)
-   COMPLEX (DP), INTENT(inout)   :: f_in(:), f_aux(:)
+   COMPLEX (DP), TARGET, INTENT(inout) :: f_in(:), f_aux(:)
    INTEGER, INTENT(IN) :: batchsize, batch_id
    INTEGER :: istat
 #if defined(__MPI)
@@ -2110,7 +2110,7 @@ SUBROUTINE fft_scatter_many_columns_to_planes_send_omp ( dfft, f_in, nr3x, nxx_,
    !
    TYPE (fft_type_descriptor), TARGET, INTENT(in) :: dfft
    INTEGER, INTENT(in)           :: nr3x, nxx_, isgn, ncp_ (:), npp_ (:)
-   COMPLEX (DP), INTENT(inout)   :: f_in(:), f_aux(:), f_aux2(:)
+   COMPLEX (DP), TARGET, INTENT(inout) :: f_in(:), f_aux(:), f_aux2(:)
    INTEGER, INTENT(IN) :: batchsize, batch_id
    INTEGER :: cuf_i, cuf_j, nswip
    INTEGER :: istat
@@ -2125,7 +2125,7 @@ SUBROUTINE fft_scatter_many_columns_to_planes_send_omp ( dfft, f_in, nr3x, nxx_,
    INTEGER :: me_p, nppx, mc, j, npp, nnp, nnr, ii, it, ip, ioff, sendsiz, ncpx, &
               ipp, nblk, nsiz, npp_me
    !
-   INTEGER :: iter, dest, sorc, req_cnt
+   INTEGER :: iter, dest, sorc, req_cnt, srh(2*dfft%nproc)
    INTEGER :: istatus(MPI_STATUS_SIZE)
    !
    me     = dfft%mype + 1
@@ -2177,10 +2177,10 @@ SUBROUTINE fft_scatter_many_columns_to_planes_send_omp ( dfft, f_in, nr3x, nxx_,
 #endif
 #if defined(__GPU_MPI_OMP)
 !$omp target data use_device_addr(f_aux2)
-         CALL MPI_IRECV( f_aux2((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         CALL MPI_IRECV( f_aux2((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, srh(req_cnt+1), ierr )
 !$omp end target data
 #else
-         CALL MPI_IRECV( f_aux2((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         CALL MPI_IRECV( f_aux2((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, srh(req_cnt+1), ierr )
 #endif
          req_cnt = req_cnt + 1
 #ifdef __IPC
@@ -2201,10 +2201,10 @@ SUBROUTINE fft_scatter_many_columns_to_planes_send_omp ( dfft, f_in, nr3x, nxx_,
 #endif
 #if defined(__GPU_MPI_OMP)
 !$omp target data use_device_addr(f_aux)
-         CALL MPI_ISEND( f_aux((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         CALL MPI_ISEND( f_aux((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, srh(req_cnt+1), ierr )
 !$omp end target data
 #else
-         CALL MPI_ISEND( f_aux((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         CALL MPI_ISEND( f_aux((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, srh(req_cnt+1), ierr )
 #endif
          req_cnt = req_cnt + 1
 #ifdef __IPC
@@ -2241,7 +2241,7 @@ SUBROUTINE fft_scatter_many_columns_to_planes_send_omp ( dfft, f_in, nr3x, nxx_,
    END DO
 #endif
    !
-   IF(req_cnt .gt. 0) CALL MPI_WAITALL(req_cnt, dfft%srh(1:req_cnt, batch_id), MPI_STATUSES_IGNORE, ierr)
+   IF(req_cnt .gt. 0) CALL MPI_WAITALL(req_cnt, srh(1:req_cnt), MPI_STATUSES_IGNORE, ierr)
    !
 #ifdef __IPC
    CALL sync_ipc_sends( gcomm )
@@ -2357,7 +2357,7 @@ SUBROUTINE fft_scatter_many_planes_to_columns_store_omp ( dfft, nr3x, nxx_, f_au
    !
    TYPE (fft_type_descriptor), TARGET, INTENT(in) :: dfft
    INTEGER, INTENT(in)           :: nr3x, nxx_, isgn, ncp_ (:), npp_ (:)
-   COMPLEX (DP), INTENT(inout)   :: f_aux(:), f_aux2(:)
+   COMPLEX (DP), TARGET, INTENT(inout) :: f_aux(:), f_aux2(:)
    INTEGER, INTENT(IN) :: batchsize, batch_id
 
 !-----------------------------------
@@ -2513,14 +2513,14 @@ SUBROUTINE fft_scatter_many_planes_to_columns_send_omp ( dfft, f_in, nr3x, nxx_,
    !
    TYPE (fft_type_descriptor), INTENT(in) :: dfft
    INTEGER, INTENT(in)           :: nr3x, nxx_, isgn, ncp_(:), npp_(:)
-   COMPLEX (DP), INTENT(inout) :: f_in(:), f_aux(:), f_aux2(:)
+   COMPLEX (DP), TARGET, INTENT(inout) :: f_in(:), f_aux(:), f_aux2(:)
    INTEGER, INTENT(IN) :: batchsize, batch_id
    INTEGER :: istat
 #if defined(__MPI)
    INTEGER :: k, offset, proc, ierr, me, nprocp, gproc, gcomm, i, kdest, kfrom
    INTEGER :: me_p, nppx, mc, j, npp, nnp, nnr, ii, it, ip, ioff, sendsiz, ncpx, ipp, nblk, nsiz
 
-   INTEGER :: iter, dest, sorc, req_cnt, npp_gproc, npp_me
+   INTEGER :: iter, dest, sorc, req_cnt, npp_gproc, npp_me, srh(2*dfft%nproc)
    INTEGER :: istatus(MPI_STATUS_SIZE)
    COMPLEX(DP) :: dummy
 
@@ -2575,10 +2575,10 @@ SUBROUTINE fft_scatter_many_planes_to_columns_send_omp ( dfft, f_in, nr3x, nxx_,
 #endif
 #ifdef __GPU_MPI_OMP
 !$omp target data use_device_ptr(f_aux)
-         call MPI_IRECV( f_aux((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         call MPI_IRECV( f_aux((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, srh(req_cnt+1), ierr )
 !$omp end target data
 #else
-         call MPI_IRECV( f_aux((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         call MPI_IRECV( f_aux((sorc)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, sorc, 0, gcomm, srh(req_cnt+1), ierr )
 #endif
          req_cnt = req_cnt + 1
 #ifdef __IPC
@@ -2600,10 +2600,10 @@ SUBROUTINE fft_scatter_many_planes_to_columns_send_omp ( dfft, f_in, nr3x, nxx_,
 
 #ifdef __GPU_MPI_OMP
 !$omp target data use_device_ptr(f_aux2)
-         call MPI_ISEND( f_aux2((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         call MPI_ISEND( f_aux2((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, srh(req_cnt+1), ierr )
 !$omp end target data
 #else
-         call MPI_ISEND( f_aux2((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, dfft%srh(req_cnt+1, batch_id), ierr )
+         call MPI_ISEND( f_aux2((dest)*sendsiz + 1), sendsiz, MPI_DOUBLE_COMPLEX, dest, 0, gcomm, srh(req_cnt+1), ierr )
 #endif
          req_cnt = req_cnt + 1
 #ifdef __IPC
@@ -2643,7 +2643,7 @@ SUBROUTINE fft_scatter_many_planes_to_columns_send_omp ( dfft, f_in, nr3x, nxx_,
 #endif
    !
    IF(req_cnt .gt. 0) then
-      call MPI_WAITALL(req_cnt, dfft%srh(1:req_cnt, batch_id), MPI_STATUSES_IGNORE, ierr)
+      call MPI_WAITALL(req_cnt, srh(1:req_cnt), MPI_STATUSES_IGNORE, ierr)
    ENDIF
    !
 #ifdef __IPC

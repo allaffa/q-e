@@ -260,6 +260,7 @@ set(src_pw
    src/h_psi_gpu.f90
    src/utils_gpu.f90
    src/vhpsi_gpu.f90
+   src/vhpsi_omp.f90
    src/hs_psi_gpu.f90)
 # OSCDFT
 if (QE_ENABLE_OSCDFT)
@@ -324,12 +325,10 @@ qe_add_executable(qe_pw_exe ${src_pw_x})
 set_target_properties(qe_pw_exe 
     PROPERTIES 
         OUTPUT_NAME pw.x)
+target_include_directories(qe_pw_exe PRIVATE $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_pw_exe
     PRIVATE
-        qe_pw
-        qe_modules
-        qe_lax
-        qe_upflib)
+        qe_pw)
 
 ###########################################################
 # ibrav2cell.x

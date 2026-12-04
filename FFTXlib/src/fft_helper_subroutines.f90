@@ -433,7 +433,7 @@ CONTAINS
      !
      IMPLICIT NONE
      !
-     TYPE(fft_type_descriptor), INTENT(IN) :: desc
+     TYPE(fft_type_descriptor), INTENT(IN), TARGET :: desc
      !! fft descriptor
      COMPLEX(DP), INTENT(OUT) :: psi(:)
      !! w.f. 3D array in Fourier space
@@ -447,6 +447,12 @@ CONTAINS
      INTEGER :: ig, igmax0, igmax
      INTEGER :: idx, n, v_siz, pack_size, remainder, howmany, &
                 group_size
+     ! LLVM Flang maps two components of desc used in one target region as a single
+     ! struct range, which conflicts with their separate mappings; use aliases instead.
+     INTEGER, POINTER :: nl(:), nlm(:)
+     !
+     nl => desc%nl
+     nlm => desc%nlm
      !
      IF (PRESENT(howmany_set)) THEN
        !
@@ -487,8 +493,8 @@ CONTAINS
        IF (remainder > 0) THEN
           !$omp target teams distribute parallel do
           DO ig = 1, n
-             psi(desc%nl(ig) + pack_size*v_siz) = c(ig,group_size)
-             psi(desc%nlm(ig) + pack_size*v_siz) = CONJG(c(ig,group_size))
+             psi(nl(ig) + pack_size*v_siz) = c(ig,group_size)
+             psi(nlm(ig) + pack_size*v_siz) = CONJG(c(ig,group_size))
           ENDDO
        ENDIF
        !
@@ -505,14 +511,14 @@ CONTAINS
        IF( PRESENT(ca) ) THEN
           !$omp target teams distribute parallel do
           DO ig = 1, igmax
-            psi(desc%nlm(ig)) = CONJG(c(ig,1)) + ci * CONJG(ca(ig))
-            psi(desc%nl(ig)) = c(ig,1) + ci * ca(ig)
+            psi(nlm(ig)) = CONJG(c(ig,1)) + ci * CONJG(ca(ig))
+            psi(nl(ig)) = c(ig,1) + ci * ca(ig)
           ENDDO
        ELSE
           !$omp target teams distribute parallel do
           DO ig = 1, igmax
-            psi(desc%nlm(ig)) = CONJG(c(ig,1))
-            psi(desc%nl(ig)) = c(ig,1)
+            psi(nlm(ig)) = CONJG(c(ig,1))
+            psi(nl(ig)) = c(ig,1)
           ENDDO
        ENDIF
        !
@@ -865,19 +871,22 @@ CONTAINS
      !! GPU version of \(\texttt{fftx_threed2oned}\).
      USE fft_param
      USE fft_types,      ONLY : fft_type_descriptor
-     TYPE(fft_type_descriptor), INTENT(in) :: desc
+     TYPE(fft_type_descriptor), INTENT(in), TARGET :: desc
      complex(DP), INTENT(OUT) :: vout1_d(:)
      complex(DP), OPTIONAL, INTENT(OUT) :: vout2_d(:)
      complex(DP), INTENT(IN) :: vin_d(:)
      COMPLEX(DP) :: fp, fm
      INTEGER :: ig, desc_ngm
+     INTEGER, POINTER :: nl(:), nlm(:)
      desc_ngm = desc%ngm
+     nl => desc%nl
      !$omp target data use_device_ptr( vout1_d, vout2_d, vin_d )
      IF( PRESENT( vout2_d ) ) THEN
+        nlm => desc%nlm
         !$omp target teams loop
         DO ig = 1, desc_ngm
-           fp=vin_d(desc%nl(ig))+vin_d(desc%nlm(ig))
-           fm=vin_d(desc%nl(ig))-vin_d(desc%nlm(ig))
+           fp=vin_d(nl(ig))+vin_d(nlm(ig))
+           fm=vin_d(nl(ig))-vin_d(nlm(ig))
            vout1_d(ig) = CMPLX(0.5d0,0.d0,kind=DP)*CMPLX( DBLE(fp),AIMAG(fm),kind=DP)
            vout2_d(ig) = CMPLX(0.5d0,0.d0,kind=DP)*CMPLX(AIMAG(fp),-DBLE(fm),kind=DP)
         END DO
@@ -974,7 +983,7 @@ CONTAINS
      !
      IMPLICIT NONE
      !
-     TYPE(fft_type_descriptor), INTENT(IN) :: desc
+     TYPE(fft_type_descriptor), INTENT(IN), TARGET :: desc
      COMPLEX(DP), INTENT(OUT) :: vout1(:,:)
      COMPLEX(DP), OPTIONAL, INTENT(OUT) :: vout2(:)
      COMPLEX(DP), INTENT(IN) :: vin(:)
@@ -983,7 +992,10 @@ CONTAINS
      COMPLEX(DP) :: fp, fm
      INTEGER :: ig, igmax, idx, n, v_siz, pack_size, remainder, howmany, &
                 group_size, ioff
+     INTEGER, POINTER :: nl(:), nlm(:)
      !
+     nl => desc%nl
+     nlm => desc%nlm
      igmax = desc%ngw
      !
      IF (PRESENT(howmany_set)) THEN
@@ -1003,8 +1015,8 @@ CONTAINS
          DO idx = 0, pack_size-1
            DO ig = 1, n
              ioff = idx*v_siz
-             fp = (vin(ioff+desc%nl(ig)) + vin(ioff+desc%nlm(ig)))*0.5d0
-             fm = (vin(ioff+desc%nl(ig)) - vin(ioff+desc%nlm(ig)))*0.5d0
+             fp = (vin(ioff+nl(ig)) + vin(ioff+nlm(ig)))*0.5d0
+             fm = (vin(ioff+nl(ig)) - vin(ioff+nlm(ig)))*0.5d0
              vout1(ig,idx*2+1)   = CMPLX(DBLE(fp),AIMAG(fm),KIND=DP)
              !vout1(ig,idx*2+2) = CMPLX(AIMAG(fp),-DBLE(fm),KIND=DP)
            ENDDO
@@ -1013,8 +1025,8 @@ CONTAINS
          DO idx = 0, pack_size-1
            DO ig = 1, n
              ioff = idx*v_siz
-             fp = (vin(ioff+desc%nl(ig)) + vin(ioff+desc%nlm(ig)))*0.5d0
-             fm = (vin(ioff+desc%nl(ig)) - vin(ioff+desc%nlm(ig)))*0.5d0
+             fp = (vin(ioff+nl(ig)) + vin(ioff+nlm(ig)))*0.5d0
+             fm = (vin(ioff+nl(ig)) - vin(ioff+nlm(ig)))*0.5d0
              !vout1(ig,idx*2+1)   = CMPLX(DBLE(fp),AIMAG(fm),KIND=DP)
              vout1(ig,idx*2+2) = CMPLX(AIMAG(fp),-DBLE(fm),KIND=DP)
            ENDDO
@@ -1032,8 +1044,8 @@ CONTAINS
        IF( PRESENT(vout2) ) THEN
           !$omp target teams distribute parallel do
           DO ig = 1, igmax
-             fp = vin(desc%nl(ig))+vin(desc%nlm(ig))
-             fm = vin(desc%nl(ig))-vin(desc%nlm(ig))
+             fp = vin(nl(ig))+vin(nlm(ig))
+             fm = vin(nl(ig))-vin(nlm(ig))
              vout1(ig,1) = CMPLX( DBLE(fp),AIMAG(fm),kind=DP)
              vout2(ig) = CMPLX(AIMAG(fp),-DBLE(fm),kind=DP)
           ENDDO

@@ -6,6 +6,15 @@
 ! or http://www.gnu.org/copyleft/gpl.txt .
 !
 !
+! With OpenMP offload, the products over plane waves run on the device
+! (module hubbard_omp); the rest of this file runs on the host.
+#if defined(__OPENMP_GPU)
+#define ZGEMM_NPW zgemm_dev
+#define CALBEC_NPW calbec_dev
+#else
+#define ZGEMM_NPW MYZGEMM
+#define CALBEC_NPW calbec
+#endif
 !----------------------------------------------------------------------
 SUBROUTINE stres_hub ( sigmah )
    !----------------------------------------------------------------------
@@ -42,6 +51,10 @@ SUBROUTINE stres_hub ( sigmah )
                                   us_dy, us_dj
    USE uspp_init,          ONLY : init_us_2, gen_us_dj, gen_us_dy
    USE constants,          ONLY : eps16
+#if defined(__OPENMP_GPU)
+   USE hubbard_omp,        ONLY : zgemm_dev, calbec_dev
+   USE control_flags,      ONLY : offload_type2
+#endif
    !
    IMPLICIT NONE
    !
@@ -173,8 +186,15 @@ SUBROUTINE stres_hub ( sigmah )
       ! Compute spsi = S * psi
       CALL allocate_bec_type_acc ( nkb, nbnd, becp)
       !
+#if defined(__OPENMP_GPU)
+      !$omp target data map(to:vkb,evc) map(from:spsi)
+      CALL calbec( offload_type2, npw, vkb, evc, becp )
+      CALL s_psi_omp( npwx, npw, nbnd, evc, spsi )
+      !$omp end target data
+#else
       CALL calbec( offload_type, npw, vkb, evc, becp )
       CALL s_psi_acc( npwx, npw, nbnd, evc, spsi )
+#endif
       !
       CALL deallocate_bec_type_acc (becp)
       !
@@ -186,7 +206,7 @@ SUBROUTINE stres_hub ( sigmah )
       IF (noncolin) THEN
          !$acc data create(projkd)
          !$acc host_data use_device(spsi,wfcU,projkd)
-         CALL MYZGEMM ('C', 'N', nwfcU, nbnd, npwx*npol, (1.0_DP, 0.0_DP), wfcU, &
+         CALL ZGEMM_NPW ('C', 'N', nwfcU, nbnd, npwx*npol, (1.0_DP, 0.0_DP), wfcU, &
                     npwx*npol, spsi, npwx*npol, (0.0_DP, 0.0_DP),  projkd, nwfcU)
          CALL mp_sum( projkd( :, 1:nbnd ), intra_bgrp_comm )
          !$acc end host_data
@@ -195,12 +215,12 @@ SUBROUTINE stres_hub ( sigmah )
       ELSE
          IF (gamma_only) THEN
             !$acc data create(projrd)
-            CALL calbec( offload_type, npw, wfcU, spsi, projrd )
+            CALL CALBEC_NPW( offload_type, npw, wfcU, spsi, projrd )
             !$acc update self(projrd)
             !$acc end data
          ELSE
             !$acc data create(projkd)
-            CALL calbec( offload_type, npw, wfcU, spsi, projkd )
+            CALL CALBEC_NPW( offload_type, npw, wfcU, spsi, projkd )
             !$acc update self(projkd)
             !$acc end data
          ENDIF
@@ -1351,6 +1371,9 @@ SUBROUTINE dprojdepsilon_k ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj )
    USE mp_bands,             ONLY : intra_bgrp_comm
    USE mp,                   ONLY : mp_sum
    USE noncollin_module,     ONLY : noncolin, npol
+#if defined(__OPENMP_GPU)
+   USE hubbard_omp,          ONLY : zgemm_dev, calbec_dev
+#endif
    IMPLICIT NONE
    !
    ! I/O variables 
@@ -1550,7 +1573,7 @@ SUBROUTINE dprojdepsilon_k ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj )
       END IF
       !
       !$acc host_data use_device(dwfca, swfcatom, doverlap)
-      CALL MYZGEMM('C','N', natomwfc, natomwfc, npwx*npol, (1.0_dp,0.0_dp), &
+      CALL ZGEMM_NPW('C','N', natomwfc, natomwfc, npwx*npol, (1.0_dp,0.0_dp), &
            dwfca, npwx*npol, swfcatom, npwx*npol, (0.0_dp,0.0_dp), &
            doverlap, natomwfc) 
       ! Sum over G vectors
@@ -1599,7 +1622,7 @@ SUBROUTINE dprojdepsilon_k ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj )
             offpmU = offsetU(na)
             offpm  = oatwfc(na)
             !$acc host_data use_device(wfcatom, doverlap_inv, dwfcU)
-            CALL MYZGEMM('N','N', npwx*npol, ldim_u(nt)*npol, natomwfc, (1.d0,0.d0), &
+            CALL ZGEMM_NPW('N','N', npwx*npol, ldim_u(nt)*npol, natomwfc, (1.d0,0.d0), &
                   wfcatom, npwx*npol, doverlap_inv(:,offpm+1:offpm+ldim_u(nt)*npol), &
                   natomwfc, (1.d0,0.d0), dwfcU(:,offpmU+1:offpmU+ldim_u(nt)*npol), npwx*npol)
             !$acc end host_data
@@ -1616,13 +1639,13 @@ SUBROUTINE dprojdepsilon_k ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj )
    ! Compute dproj = <dwfc|S|psi> = <dwfc|spsi>
    IF (noncolin) THEN
       !$acc host_data use_device(dwfcU,spsi,dproj)
-      CALL MYZGEMM('C','N', nwfcU, nbnd, npwx*npol, (1.d0,0.d0), &
+      CALL ZGEMM_NPW('C','N', nwfcU, nbnd, npwx*npol, (1.d0,0.d0), &
             dwfcU, npwx*npol, spsi, npwx*npol, (0.d0,0.d0), &
             dproj, nwfcU)   
       CALL mp_sum( dproj, intra_bgrp_comm )
       !$acc end host_data
    ELSE   
-      CALL calbec( offload_type, npw, dwfcU, spsi, dproj )
+      CALL CALBEC_NPW( offload_type, npw, dwfcU, spsi, dproj )
    ENDIF
    !
    !$acc end data
@@ -1681,6 +1704,9 @@ SUBROUTINE matrix_element_of_dSdepsilon (ik, ipol, jpol, lA, A, lB, B, A_dS_B, l
    USE mp,                   ONLY : mp_sum
    USE noncollin_module,     ONLY : noncolin, npol
    USE ldaU,                 ONLY : offsetU, Hubbard_l, is_hubbard
+#if defined(__OPENMP_GPU)
+   USE hubbard_omp,          ONLY : zgemm_dev, calbec_dev
+#endif
    !
    IMPLICIT NONE
    !
@@ -1815,7 +1841,7 @@ SUBROUTINE matrix_element_of_dSdepsilon (ik, ipol, jpol, lA, A, lB, B, A_dS_B, l
                ! dbetaB(:,1+nh(nt): nh(nt)*npol) = spin down
                ! dbetaB=(0.0,0.0)
                !$acc host_data use_device(aux, A, B, Adbeta, dbetaB)
-               CALL MYZGEMM ('C', 'N', nh(nt)*npol, lB, npwx*npol, (1.0_DP, 0.0_DP), aux, &
+               CALL ZGEMM_NPW ('C', 'N', nh(nt)*npol, lB, npwx*npol, (1.0_DP, 0.0_DP), aux, &
                           npwx*npol, B, npwx*npol, (0.0_DP, 0.0_DP), dbetaB, nh(nt)*npol)
                CALL mp_sum( dbetaB(:, 1:lB) , intra_bgrp_comm )               
                !
@@ -1823,16 +1849,16 @@ SUBROUTINE matrix_element_of_dSdepsilon (ik, ipol, jpol, lA, A, lB, B, A_dS_B, l
                ! Adbeta(:,1       : nh(nt))      = spin up
                ! Adbeta(:,1+nh(nt): nh(nt)*npol) = spin down      
                !Adbeta=(0.0,0.0)
-               CALL MYZGEMM ('C', 'N', lA, nh(nt)*npol, npwx*npol, (1.0_DP, 0.0_DP), A, &
+               CALL ZGEMM_NPW ('C', 'N', lA, nh(nt)*npol, npwx*npol, (1.0_DP, 0.0_DP), A, &
                           npwx*npol, aux, npwx*npol, (0.0_DP, 0.0_DP), Adbeta, lA)
                CALL mp_sum( Adbeta(:, 1:nh(nt)*npol) , intra_bgrp_comm )
                !$acc end host_data 
             ELSE        
                ! Calculate dbetaB = <dbeta|B> 
-               CALL calbec(offload_type, npw, aux, B, dbetaB )
+               CALL CALBEC_NPW(offload_type, npw, aux, B, dbetaB )
                !
                ! Calculate Adbeta = <A|dbeta>
-               CALL calbec(offload_type, npw, A, aux, Adbeta )
+               CALL CALBEC_NPW(offload_type, npw, A, aux, Adbeta )
             ENDIF   
             !
             ! aux is now used as a work space to store vkb
@@ -1850,7 +1876,7 @@ SUBROUTINE matrix_element_of_dSdepsilon (ik, ipol, jpol, lA, A, lB, B, A_dS_B, l
                 !
                 !Abeta=(0.0,0.0)
                 !$acc host_data use_device(aux, A, B, Abeta, betaB)
-                CALL MYZGEMM ('C', 'N', lA, nh(nt)*npol, npwx*npol, (1.0_DP, 0.0_DP), A, &
+                CALL ZGEMM_NPW ('C', 'N', lA, nh(nt)*npol, npwx*npol, (1.0_DP, 0.0_DP), A, &
                            npwx*npol, aux, npwx*npol, (0.0_DP, 0.0_DP), Abeta, lA)
                 CALL mp_sum( Abeta(:, 1:nh(nt)*npol) , intra_bgrp_comm )
                 !
@@ -1858,16 +1884,16 @@ SUBROUTINE matrix_element_of_dSdepsilon (ik, ipol, jpol, lA, A, lB, B, A_dS_B, l
                 ! (same as dbetaB)
                 !
                 !betaB=(0.0,0.0)
-                CALL MYZGEMM ('C', 'N', nh(nt)*npol, lB, npwx*npol, (1.0_DP, 0.0_DP), aux, &
+                CALL ZGEMM_NPW ('C', 'N', nh(nt)*npol, lB, npwx*npol, (1.0_DP, 0.0_DP), aux, &
                            npwx*npol, B, npwx*npol, (0.0_DP, 0.0_DP), betaB, nh(nt)*npol)
                 CALL mp_sum( betaB(:, 1:lB) , intra_bgrp_comm )
                !$acc end host_data 
              ELSE
                ! Calculate Abeta = <A|beta>
-               CALL calbec( offload_type, npw, A, aux, Abeta )
+               CALL CALBEC_NPW( offload_type, npw, A, aux, Abeta )
                !
                ! Calculate betaB = <beta|B>
-               CALL calbec( offload_type, npw, aux, B, betaB )
+               CALL CALBEC_NPW( offload_type, npw, aux, B, betaB )
              ENDIF
             !
             !$acc end data
@@ -2044,6 +2070,9 @@ SUBROUTINE dprojdepsilon_gamma ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj 
    USE becmod,               ONLY : becp, calbec
    USE control_flags,        ONLY : offload_type
    USE force_mod,            ONLY : at_dy, at_dj, us_dy, us_dj
+#if defined(__OPENMP_GPU)
+   USE hubbard_omp,          ONLY : calbec_dev
+#endif
    !
    IMPLICIT NONE
    !
@@ -2165,7 +2194,7 @@ SUBROUTINE dprojdepsilon_gamma ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj 
       !$acc end kernels
    ENDIF
    !
-   CALL calbec ( offload_type, npw, dwfc, spsi, dproj )
+   CALL CALBEC_NPW ( offload_type, npw, dwfc, spsi, dproj )
    !
    !$acc end data
    !
@@ -2207,8 +2236,8 @@ SUBROUTINE dprojdepsilon_gamma ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj 
                   ENDDO
                ENDIF   
                !
-               CALL calbec(offload_type, npw, dbeta, evc, dbetapsi )
-               CALL calbec(offload_type, npw, wfcU, dbeta, wfatdbeta )
+               CALL CALBEC_NPW(offload_type, npw, dbeta, evc, dbetapsi )
+               CALL CALBEC_NPW(offload_type, npw, wfcU, dbeta, wfatdbeta )
                !
                ! dbeta is now used as work space to store vkb
                !$acc parallel loop collapse(2)
@@ -2218,8 +2247,8 @@ SUBROUTINE dprojdepsilon_gamma ( spsi, ik, ipol, jpol, nb_s, nb_e, mykey, dproj 
                   ENDDO
                ENDDO
                !
-               CALL calbec(offload_type, npw, wfcU, dbeta, wfatbeta )
-               CALL calbec(offload_type, npw, dbeta, evc, betapsi0 )
+               CALL CALBEC_NPW(offload_type, npw, wfcU, dbeta, wfatbeta )
+               CALL CALBEC_NPW(offload_type, npw, dbeta, evc, betapsi0 )
                !
                ! here starts band parallelization
                ! beta is here used as work space to calculate dbetapsi

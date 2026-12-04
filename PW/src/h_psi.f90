@@ -282,15 +282,13 @@ SUBROUTINE h_psi_( lda, n, m, psi, hpsi )
   IF ( lda_plus_u .AND. Hubbard_projectors.NE."pseudo" ) THEN
      !
 #if defined(__OPENMP_GPU)
-     !$omp target update from(psi,hpsi)
-#endif
+     CALL vhpsi_omp( lda, n, m, psi, hpsi )
+#else
      IF ( noncolin ) THEN
         CALL vhpsi_nc( lda, n, m, psi, hpsi )
      ELSE
         CALL vhpsi( lda, n, m, psi, hpsi )
      ENDIF
-#if defined(__OPENMP_GPU)
-     !$omp target update to(hpsi)
 #endif
      !
   ENDIF

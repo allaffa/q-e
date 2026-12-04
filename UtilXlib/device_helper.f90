@@ -360,12 +360,17 @@ DOUBLE PRECISION FUNCTION MYDDOT_VECTOR_GPU(N,DX,DY)
     IF(M.NE.0) THEN
       !$acc loop vector reduction(+:RES)
 #if defined(__OPENMP_GPU)
+#if defined(__flang__)
+      ! LLVM Flang 22 returns 0 for a nested parallel reduction in a declare-target function.
+      !$omp simd reduction(+:RES)
+#else
       !$omp parallel do simd reduction(+:RES)
+#endif
 #endif
       DO I = 1, M
         RES = RES + DX(I) * DY(I)
       END DO
-#if defined(__OPENMP_GPU)
+#if defined(__OPENMP_GPU) && !defined(__flang__)
       !$omp end parallel do simd
 #endif
       IF (N.LT.5) THEN
@@ -376,12 +381,16 @@ DOUBLE PRECISION FUNCTION MYDDOT_VECTOR_GPU(N,DX,DY)
     MP1 = M + 1
     !$acc loop vector reduction(+:RES)
 #if defined(__OPENMP_GPU)
+#if defined(__flang__)
+    !$omp simd reduction(+:RES)
+#else
     !$omp parallel do simd reduction(+:RES)
+#endif
 #endif
     DO I = MP1, n, 5
       RES = RES + DX(I)*DY(I) + DX(I+1)*DY(I+1) + DX(I+2)*DY(I+2) + DX(I+3)*DY(I+3) + DX(I+4)*DY(I+4)
     END DO
-#if defined(__OPENMP_GPU)
+#if defined(__OPENMP_GPU) && !defined(__flang__)
     !$omp end parallel do simd
 #endif
     MYDDOT_VECTOR_GPU = RES

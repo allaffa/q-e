@@ -559,7 +559,8 @@ SUBROUTINE dndtau_k( ldim, proj, spsi, alpha, jkb0, ipol, ik, nb_s, &
          ! ... adds dproj_us to dproj_d with scaling 1.
          IF (okvan) THEN
            !$acc kernels
-#if defined(__OPENMP_GPU) 
+#if defined(__OPENMP_GPU)
+           !$omp target update to(dproj_us)
            !$omp target teams distribute parallel do collapse(2)
 #endif
            DO m1 = nb_s,nb_e

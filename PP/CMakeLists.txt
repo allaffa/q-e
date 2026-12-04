@@ -73,14 +73,12 @@ target_link_libraries(qe_pp
 set(src_pp_x src/postproc.f90)
 qe_add_executable(qe_pp_exe ${src_pp_x})
 set_target_properties(qe_pp_exe PROPERTIES OUTPUT_NAME pp.x)
+target_include_directories(qe_pp_exe PRIVATE
+    $<TARGET_PROPERTY:qe_pp,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_pp_exe
     PRIVATE
-        qe_pw
-        qe_modules
-        qe_pp
-        qe_fftx
-        qe_upflib
-        qe_xclib)
+        qe_pp)
 
 ###########################################################
 # open_grid.x
@@ -118,12 +116,12 @@ target_link_libraries(qe_pp_average_exe
 set(src_bands_x src/bands.f90)
 qe_add_executable(qe_pp_bands_exe ${src_bands_x})
 set_target_properties(qe_pp_bands_exe PROPERTIES OUTPUT_NAME bands.x)
+target_include_directories(qe_pp_bands_exe PRIVATE
+    $<TARGET_PROPERTY:qe_pp,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_pp_bands_exe
     PRIVATE
-        qe_pw
-        qe_modules
-        qe_pp
-        qe_upflib)
+        qe_pp)
 
 ###########################################################
 # dos.x
@@ -131,11 +129,12 @@ target_link_libraries(qe_pp_bands_exe
 set(src_dos_x src/dos.f90)
 qe_add_executable(qe_pp_dos_exe ${src_dos_x})
 set_target_properties(qe_pp_dos_exe PROPERTIES OUTPUT_NAME dos.x)
+target_include_directories(qe_pp_dos_exe PRIVATE
+    $<TARGET_PROPERTY:qe_pp,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_pp_dos_exe
     PRIVATE
-        qe_pw
-        qe_pp
-        qe_modules)
+        qe_pp)
 
 ###########################################################
 # pawplot.x
@@ -220,15 +219,12 @@ set(src_projwfc_x src/projwfc.f90 src/write_proj.f90)
 qe_enable_cuda_fortran("${src_projwfc_x}")
 qe_add_executable(qe_pp_projwfc_exe ${src_projwfc_x})
 set_target_properties(qe_pp_projwfc_exe PROPERTIES OUTPUT_NAME projwfc.x)
+target_include_directories(qe_pp_projwfc_exe PRIVATE
+    $<TARGET_PROPERTY:qe_pp,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_pp_projwfc_exe
     PRIVATE
-        qe_pw
-        qe_modules
-        qe_pp
-        qe_lax
-        qe_fftx
-        qe_upflib
-        qe_lapack)
+        qe_pp)
 
 ###########################################################
 # pw2wannier90.x

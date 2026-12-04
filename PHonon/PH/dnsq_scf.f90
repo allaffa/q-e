@@ -49,6 +49,9 @@ SUBROUTINE dnsq_scf (npe, lmetq0)
   USE lr_two_chem,   ONLY : def_val,def_cond
   USE two_chem,      ONLY : twochem
   USE control_flags, ONLY : iverbosity
+#if defined(__OPENMP_GPU)
+  USE hubbard_omp,   ONLY : zgemm_dev
+#endif
   !
   IMPLICIT NONE
   !
@@ -62,6 +65,9 @@ SUBROUTINE dnsq_scf (npe, lmetq0)
   INTEGER  :: nt, ihubst, ihubst1, ihubst2, nah, m, m1, m2, ibnd, is, &
               ipert, nrec, ldim, npw, npwq, ik , ikk, ikq
   COMPLEX(DP), ALLOCATABLE :: dpsi(:,:)
+#if defined(__OPENMP_GPU)
+  COMPLEX(DP), ALLOCATABLE :: projt(:,:)
+#endif
   REAL(DP) :: weight, wdelta, w1
   REAL(DP), EXTERNAL :: w0gauss 
   !
@@ -108,6 +114,17 @@ SUBROUTINE dnsq_scf (npe, lmetq0)
         ! proj1 (ibnd, ihubst) = < S_{k}\phi_(k,I,m) | psi(ibnd,k) >
         ! proj2 (ibnd, ihubst) = < S_{k+q}\phi_(k+q,I,m)) | dpsi(ipert,ibnd,k+q) >
         ! 
+#if defined(__OPENMP_GPU)
+        ! The same products over plane waves on the device, for all projectors.
+        ALLOCATE (projt(nwfcU,nbnd))
+        CALL zgemm_dev('C', 'N', nwfcU, nbnd_occ(ikk), npw, (1.d0,0.d0), swfcatomk, &
+                       SIZE(swfcatomk,1), evc, SIZE(evc,1), (0.d0,0.d0), projt, nwfcU)
+        proj1(1:nbnd_occ(ikk),:) = TRANSPOSE(projt(:,1:nbnd_occ(ikk)))
+        CALL zgemm_dev('C', 'N', nwfcU, nbnd_occ(ikk), npwq, (1.d0,0.d0), swfcatomkpq, &
+                       SIZE(swfcatomkpq,1), dpsi, SIZE(dpsi,1), (0.d0,0.d0), projt, nwfcU)
+        proj2(1:nbnd_occ(ikk),:) = TRANSPOSE(projt(:,1:nbnd_occ(ikk)))
+        DEALLOCATE (projt)
+#else
         DO nah = 1, nat
            !
            nt = ityp(nah)
@@ -130,6 +147,7 @@ SUBROUTINE dnsq_scf (npe, lmetq0)
            ENDIF
            !
         ENDDO
+#endif
         !
         CALL mp_sum (proj1, intra_bgrp_comm)  
         CALL mp_sum (proj2, intra_bgrp_comm)

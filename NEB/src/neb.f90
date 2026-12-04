@@ -31,6 +31,9 @@ PROGRAM neb
                                            allocate_path_input_ions, &
                                            deallocate_path_input_ions
   USE path_io_units_module,  ONLY : iunpath
+#if defined(__ROCBLAS)
+  USE rocblas,           ONLY : rocblas_init, rocblas_destroy
+#endif
   !
   IMPLICIT NONE
   !
@@ -110,8 +113,16 @@ PROGRAM neb
   CALL deallocate_path_input_ions()
   CALL path_summary()
   !
+  ! ... the engine is driven without run_pwscf, which is where pw.x creates the rocBLAS handle
+#if defined(__ROCBLAS)
+  CALL rocblas_init()
+#endif
+  !
   CALL search_mep()
   !
+#if defined(__ROCBLAS)
+  CALL rocblas_destroy()
+#endif
   CALL laxlib_end()
   CALL stop_run_path( conv_path )
   !

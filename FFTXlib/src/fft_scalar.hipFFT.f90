@@ -440,7 +440,8 @@ END MODULE
      TYPE(C_PTR), INTENT(IN), OPTIONAL         :: stream
      LOGICAL, INTENT(IN), OPTIONAL :: in_place
 
-     COMPLEX (DP) :: c(:), cout(:), itscale
+     COMPLEX (DP), TARGET :: c(:), cout(:)
+     COMPLEX (DP) :: itscale
      COMPLEX (DP), ALLOCATABLE :: a(:)
 
      REAL (DP)  :: tscale
@@ -465,7 +466,7 @@ END MODULE
      IF (PRESENT(stream)) THEN
        stream_ = stream
      ELSE
-       stream_ = 0
+       stream_ = c_null_ptr
      END IF
      !
      ! Check dimensions and corner cases.
@@ -511,9 +512,11 @@ END MODULE
         ENDIF
         IF(hipfft_status /= 0) CALL fftx_error__(' cft_1z GPU ',' stopped in hipfftExecZ2Z(Forward) ')
         CALL hipfftCheck(hipfft_status)
+        ! hipFFT is asynchronous; OpenMP runtimes that bypass the HIP stream must wait for it.
+        IF (.NOT. c_associated(stream_)) CALL hipCheck(hipDeviceSynchronize())
 
         tscale = 1.0_DP / nz
-        IF (stream_==0) THEN
+        IF (.NOT. c_associated(stream_)) THEN
           IF (is_inplace) THEN
             !$omp target teams distribute parallel do simd
             DO i=1, ldz * nsl
@@ -556,6 +559,7 @@ END MODULE
 
         IF(hipfft_status /= 0) CALL fftx_error__(' cft_1z GPU ',' stopped in hipfftExecZ2Z(Backward) ')
         CALL hipfftCheck(hipfft_status)
+        IF (.NOT. c_associated(stream_)) CALL hipCheck(hipDeviceSynchronize())
 
      END IF
 
@@ -581,7 +585,7 @@ END MODULE
      SUBROUTINE init_plan()
        IMPLICIT NONE
        INTEGER, PARAMETER :: RANK=1
-       INTEGER :: FFT_DIM(RANK), DATA_DIM(RANK)
+       INTEGER(C_INT), TARGET :: FFT_DIM(RANK), DATA_DIM(RANK)
        INTEGER :: STRIDE, DIST, BATCH
 
         FFT_DIM(1) = nz
@@ -590,7 +594,7 @@ END MODULE
              DIST = ldz
              BATCH = nsl
 
-       IF( hipfft_planz( icurrent) /= c_null_ptr ) THEN
+       IF( c_associated(hipfft_planz(icurrent)) ) THEN
            hipfft_status = hipfftDestroy( hipfft_planz( icurrent) )
            CALL fftx_error__(" fft_scalar_hipFFT: cft_1z_omp ", " hipfftDestroy failed ", hipfft_status)
        ENDIF
@@ -664,7 +668,7 @@ END MODULE
      IF (present(stream)) THEN
        stream_ = stream
      ELSE
-       stream_ = 0
+       stream_ = c_null_ptr
      ENDIF
 
      !
@@ -708,9 +712,10 @@ END MODULE
         hipfft_status = hipfftExecZ2Z( hipfft_plan_2d(ip), c_loc(r_d), c_loc(r_d), HIPFFT_FORWARD )
         !$omp end target data
         IF(hipfft_status /= 0) CALL fftx_error__(" fft_scalar_hipFFT: cft_2xy_omp ", " hipfftExecZ2Z failed ")
+        IF (.NOT. c_associated(stream_)) CALL hipCheck(hipDeviceSynchronize())
 
         tscale = 1.0_DP / ( nx * ny )
-        IF (stream_==0) THEN
+        IF (.NOT. c_associated(stream_)) THEN
           !$omp target teams distribute parallel do collapse(3)
           DO k=1, nzl
             DO j=1, ldy
@@ -735,6 +740,7 @@ END MODULE
         !$omp end target data
 
         IF(hipfft_status /= 0) CALL fftx_error__(" fft_scalar_hipFFT: cft_2xy_omp ", " hipfftExecZ2Z failed ", istat)
+        IF (.NOT. c_associated(stream_)) CALL hipCheck(hipDeviceSynchronize())
      END IF
 
 #if defined(__FFT_CLOCKS)
@@ -763,7 +769,7 @@ END MODULE
      SUBROUTINE init_plan()
        IMPLICIT NONE
        INTEGER, PARAMETER :: RANK=2
-       INTEGER :: FFT_DIM(RANK), DATA_DIM(RANK)
+       INTEGER(C_INT), TARGET :: FFT_DIM(RANK), DATA_DIM(RANK)
        INTEGER :: STRIDE, DIST, BATCH
 
         FFT_DIM(1) = ny
@@ -774,7 +780,7 @@ END MODULE
               DIST = ldx*ldy
              BATCH = nzl
 
-       IF( hipfft_plan_2d( icurrent) /= c_null_ptr ) THEN
+       IF( c_associated(hipfft_plan_2d(icurrent)) ) THEN
            istat = hipfftDestroy( hipfft_plan_2d(icurrent) )
            CALL fftx_error__(" fft_scalar_hipFFT: cft_2xy_omp ", " hipfftDestroy failed ", istat)
        ENDIF
@@ -814,7 +820,7 @@ END MODULE
      IMPLICIT NONE
 
      INTEGER, INTENT(IN) :: nx, ny, nz, ldx, ldy, ldz, howmany, isign
-     COMPLEX (DP) :: f_d(:)
+     COMPLEX (DP), TARGET :: f_d(:)
      !FIXME: Add stream support
      !INTEGER(kind = cuda_stream_kind) :: stream
      INTEGER :: i, k, j, err, idir, ip, istat
@@ -898,7 +904,7 @@ END MODULE
 
      SUBROUTINE init_plan()
        INTEGER, PARAMETER :: RANK=3
-       INTEGER :: FFT_DIM(RANK), DATA_DIM(RANK)
+       INTEGER(C_INT), TARGET :: FFT_DIM(RANK), DATA_DIM(RANK)
        INTEGER :: STRIDE, DIST, BATCH
 
         FFT_DIM(1) = nz
@@ -911,7 +917,7 @@ END MODULE
               DIST = ldx*ldy*ldz
              BATCH = howmany
 
-       IF( hipfft_plan_3d( icurrent) /= c_null_ptr ) THEN
+       IF( c_associated(hipfft_plan_3d(icurrent)) ) THEN
            istat = hipfftDestroy( hipfft_plan_3d(icurrent) )
            call fftx_error__(" fft_scalar_hipFFT: cfft3d_omp ", " hipfftDestroy failed ", istat)
        ENDIF

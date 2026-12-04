@@ -1110,13 +1110,12 @@ SUBROUTINE gcc_spin( length, rho_in, zeta_io, grho_in, sc_out, v1c_out, v2c_out 
        !
        CALL ggac_spin( rho, zeta, grho, sc, v1c_up, v1c_dw, v2c )
        !
-    CASE( 4 )
+    CASE( 4, 8 )
        !
-       CALL pbec_spin( rho, zeta, grho, 1, sc, v1c_up, v1c_dw, v2c )
-       !
-    CASE( 8 )
-       !
-       CALL pbec_spin( rho, zeta, grho, 2, sc, v1c_up, v1c_dw, v2c )
+       ! ... PBE (igcc=4, iflag=1) and PBEsol (igcc=8, iflag=2) share one call site:
+       ! ... as separate CASEs of this target region, AMD Flang 22 at -O2 and above
+       ! ... evaluates both with iflag=1.
+       CALL pbec_spin( rho, zeta, grho, igcc/4, sc, v1c_up, v1c_dw, v2c )
        !
 #if !defined(__OPENMP_GPU)
     CASE( 14 )

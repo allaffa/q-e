@@ -63,13 +63,12 @@ qe_add_executable(qe_hp_exe ${src_hp_x})
 set_target_properties(qe_hp_exe 
     PROPERTIES 
         OUTPUT_NAME hp.x)
+target_include_directories(qe_hp_exe PRIVATE
+    $<TARGET_PROPERTY:qe_hp,INCLUDE_DIRECTORIES>
+    $<TARGET_PROPERTY:qe_pw,INCLUDE_DIRECTORIES>)
 target_link_libraries(qe_hp_exe
     PRIVATE
-        qe_pw
-        qe_lax
-        qe_modules
-        qe_hp
-        qe_xclib)
+        qe_hp)
 
 ###########################################################
 

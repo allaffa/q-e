@@ -242,7 +242,7 @@ SUBROUTINE tg_gather_omp( dffts, v_d, tg_v_d )
   !  The potential in v is distributed so that each Z-plane is shared among nproc2 processors.
   !  We collect the data of whole planes in tg_v to be used with task group distributed wfcs.
   !
-  !$omp target teams distribute parallel do collapse(2) is_device_ptr(tg_v_d)
+  !$omp target teams distribute parallel do collapse(2)
   do ir3 =1, dffts%my_nr3p
      do i=1, nxyp
         off    = nr1x*my_nr2p*(ir3-1)

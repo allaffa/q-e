@@ -230,7 +230,7 @@ MODULE path_read_namelists_module
        !
        ! ... declare modules
        !
-       USE io_global, ONLY : ionode, ionode_id
+       USE io_global, ONLY : meta_ionode, meta_ionode_id
        USE mp,        ONLY : mp_bcast
        USE mp_world,  ONLY : world_comm
        !
@@ -259,12 +259,14 @@ MODULE path_read_namelists_module
        ! ... PATH namelist
        !
        ios = 0
-       IF ( ionode ) THEN
+       ! ... only meta_ionode has the unit open; with image parallelization the other
+       ! ... image roots are ionode too and would read from an unopened unit
+       IF ( meta_ionode ) THEN
           !
           READ( unit, path, iostat = ios )
           !
        END IF
-       CALL mp_bcast( ios, ionode_id, world_comm )
+       CALL mp_bcast( ios, meta_ionode_id, world_comm )
        IF( ios /= 0 ) THEN
           CALL errore( ' path_read_namelists ', &
                      & ' reading namelist path ', ABS(ios) )

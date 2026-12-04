@@ -25,6 +25,9 @@ PROGRAM hp_main
                                 compute_hp, sum_pertq, perturb_only_atom,   &
                                 determine_num_pert_only, tmp_dir_save,      &
                                 determine_q_mesh_only
+#if defined(__ROCBLAS)
+  USE rocblas,           ONLY : rocblas_init, rocblas_destroy
+#endif
   !
   IMPLICIT NONE
   !
@@ -51,6 +54,11 @@ PROGRAM hp_main
   ! Read the input parameters and the data produced by PWscf
   !
   CALL hp_readin()
+  !
+  ! ... the PW engine is driven without run_pwscf, which is where pw.x creates the rocBLAS handle
+#if defined(__ROCBLAS)
+  CALL rocblas_init()
+#endif
   !
   ! Initialization
   !
@@ -235,6 +243,9 @@ PROGRAM hp_main
   !
   CALL environment_end(code)
   !
+#if defined(__ROCBLAS)
+  CALL rocblas_destroy()
+#endif
   IF ( use_para_diag ) CALL laxlib_end() 
   CALL mp_global_end()
   !

@@ -165,7 +165,11 @@ subroutine ylmr2_omp( lmax2, ng, g, gg, ylm )
 10 continue
   !
   if (lmax == 0) then
-     ylm(:,1) =  sqrt (1.d0 / fpi)
+     ! filled on the device: callers pass ylm mapped with map(alloc:)
+     !$omp target teams distribute parallel do
+     do ig = 1, ng
+        ylm(ig,1) = sqrt (1.d0 / fpi)
+     end do
      return
   end if
    !

@@ -62,6 +62,7 @@ target_link_libraries(qe_upflib
         qe_openacc_fortran
         qe_xml
     PRIVATE
+        qe_openmp_fortran
         qe_mpi_fortran
         qe_lapack
         qe_utilx)
