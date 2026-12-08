@@ -868,6 +868,12 @@ task:   do np = 2, maxtask
   ! matrices nbnd*nbnd are distributed into blocks of size > 100x100
   !
   if ( ndiag_ == 0 .AND. use_gpu ) ndiag_ = 1
+#if defined(__OPENMP_GPU)
+  if ( ndiag_ == 0 ) ndiag_ = 1
+  ! Open MPI 5.0.10 + UCX aborts in MPI_Finalize after distributed diagonalization on GPU
+  IF ( ndiag_ > 1 ) WRITE( stdout, '(5X,"WARNING: -nd > 1 on GPU; with Open MPI UCX, MPI_Finalize ", &
+       &"may abort after JOB DONE. Use -nd 1 or OMPI_MCA_pml=ob1.")' )
+#endif
   if ( ndiag_ == 0 ) then
      do np = nint(nbnd/100.), 1, -1
          if ( np**2 <= nproc_bgrp ) exit

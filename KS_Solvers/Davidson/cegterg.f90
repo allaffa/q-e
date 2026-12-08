@@ -1209,7 +1209,8 @@ SUBROUTINE pcegterg(h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      ! then refreshed for the host ddot below.
      CALL g_psi_ptr( npwx, npw, notcnv, npol, psi(1,nb1), ew(nb1) )
 #if defined(__OPENMP_GPU)
-     !$omp target update from(psi(:,nb1:))
+     ! Whole array: amdflang 7.2 drops target updates of sections not starting at the lower bound.
+     !$omp target update from(psi)
 #endif
      !
      ! ... "normalize" correction vectors psi(:,nb1:nbase+notcnv) in
@@ -1238,9 +1239,10 @@ SUBROUTINE pcegterg(h_psi_ptr, s_psi_ptr, uspp, g_psi_ptr, &
      CALL mp_sum( ew( 1:notcnv ), intra_bgrp_comm )
      !
 #if defined(__OPENMP_GPU)
-     !$omp target teams distribute parallel do collapse(3) map(to:ew)
+     ! Lux: is/ie/jj must be private, else threads race on the block bounds
+     !$omp target teams distribute parallel do collapse(3) map(to:ew) private(is,ie,jj)
 #else
-     !$omp parallel do collapse(3)
+     !$omp parallel do collapse(3) private(is,ie,jj)
 #endif
      DO n = 1, notcnv
         DO ipol = 1, npol
@@ -1615,7 +1617,8 @@ CONTAINS
            ENDDO
            !
 #if defined(__OPENMP_GPU)
-           !$omp target teams distribute parallel do collapse(3)
+           ! Lux: js/je/j must be private, else threads race on the block bounds
+           !$omp target teams distribute parallel do collapse(3) private(js,je,j)
 #endif
            DO np = 1, notcl
               DO ipol = 1, npol
