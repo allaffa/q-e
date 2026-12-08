@@ -13,6 +13,7 @@ SUBROUTINE lax_error__( calling_routine, message, ierr )
   ! ... This is a simple routine which writes an error message to output: 
   !
   USE laxlib_parallel_include
+  USE, INTRINSIC :: iso_fortran_env, ONLY : error_unit, output_unit
   IMPLICIT NONE
   !
   CHARACTER(LEN=*), INTENT(IN) :: calling_routine, message
@@ -22,6 +23,7 @@ SUBROUTINE lax_error__( calling_routine, message, ierr )
   !
   CHARACTER(LEN=6) :: cerr
   INTEGER          :: info
+  INTEGER          :: wrank = 0
   !
   IF( ierr <= 0 ) THEN
      RETURN
@@ -37,6 +39,16 @@ SUBROUTINE lax_error__( calling_routine, message, ierr )
   WRITE( UNIT = *, FMT = '(1X,78("%"),/)' )
   !
   WRITE( *, '("     stopping ...")' )
+  !
+  ! ... Lux: unit * is /dev/null on all ranks but the first, so a failure
+  ! ... on any other rank used to abort silently; report it on stderr too
+#if defined(__MPI)
+  CALL mpi_comm_rank( MPI_COMM_WORLD, wrank, info )
+#endif
+  WRITE( error_unit, '(1X,"LAXlib error on MPI rank ",I0," in ",A," (",I0,"): ",A)' ) &
+        wrank, TRIM(calling_routine), ierr, TRIM(message)
+  FLUSH( error_unit )
+  FLUSH( output_unit )
   !
 #if defined(__MPI)
   !

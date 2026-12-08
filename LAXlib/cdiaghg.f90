@@ -56,7 +56,7 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
   REAL(DP)                 :: abstol
   INTEGER,     ALLOCATABLE :: iwork(:), ifail(:)
   REAL(DP),    ALLOCATABLE :: rwork(:), sdiag(:), hdiag(:)
-  COMPLEX(DP), ALLOCATABLE :: work(:)
+  COMPLEX(DP), ALLOCATABLE :: work(:), vfull(:,:)
     ! various work space
   LOGICAL                  :: all_eigenvalues
  ! REAL(DP), EXTERNAL       :: DLAMCH
@@ -171,6 +171,25 @@ SUBROUTINE laxlib_cdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
         END DO
         !
         DEALLOCATE( hdiag )
+        !
+        ! ... Lux: ZHEGVX can fail to converge some eigenvectors (0 < info <= n,
+        ! ... S was factorized fine); retry once with ZHEGV on the full problem
+        IF ( info > 0 .AND. info <= n ) THEN
+           WRITE( *, '(5X,"cdiaghg: ZHEGVX info = ",I0,", retrying with ZHEGV")' ) info
+           DO i = 1, n
+              s(i,i) = CMPLX( sdiag(i), 0.0_DP ,kind=DP)
+              DO j = i + 1, n
+                 s(i,j) = CONJG( s(j,i) )
+              END DO
+           END DO
+           DEALLOCATE( rwork )
+           ALLOCATE( rwork( 3*n - 2 ), vfull( ldh, n ) )
+           vfull(:,:) = h(:,:)
+           CALL ZHEGV( 1, 'V', 'U', n, vfull, ldh, &
+                       s, ldh, e, work, lwork, rwork, info )
+           IF ( info == 0 ) v(:,1:m) = vfull(:,1:m)
+           DEALLOCATE( vfull )
+        END IF
         !
      END IF
      !

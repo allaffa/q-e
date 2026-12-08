@@ -54,7 +54,7 @@ SUBROUTINE laxlib_rdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
   REAL(DP), PARAMETER   :: one = 1_DP
   REAL(DP), PARAMETER   :: zero = 0_DP
   INTEGER,  ALLOCATABLE :: iwork(:), ifail(:)
-  REAL(DP), ALLOCATABLE :: work(:), sdiag(:), hdiag(:)
+  REAL(DP), ALLOCATABLE :: work(:), sdiag(:), hdiag(:), vfull(:,:)
   LOGICAL               :: all_eigenvalues
   INTEGER,  EXTERNAL    :: ILAENV
     ! ILAENV returns optimal block size "nb"
@@ -152,6 +152,23 @@ SUBROUTINE laxlib_rdiaghg( n, m, h, s, ldh, e, v, me_bgrp, root_bgrp, intra_bgrp
         !$omp end parallel do
         !
         DEALLOCATE( hdiag )
+        !
+        ! ... Lux: DSYGVX can fail to converge some eigenvectors (0 < info <= n,
+        ! ... S was factorized fine); retry once with DSYGV on the full problem
+        IF ( info > 0 .AND. info <= n ) THEN
+           WRITE( *, '(5X,"rdiaghg: DSYGVX info = ",I0,", retrying with DSYGV")' ) info
+           DO i = 1, n
+              s(i,i) = sdiag(i)
+              DO j = i + 1, n
+                 s(i,j) = s(j,i)
+              END DO
+           END DO
+           ALLOCATE( vfull( ldh, n ) )
+           vfull(:,:) = h(:,:)
+           CALL DSYGV( 1, 'V', 'U', n, vfull, ldh, s, ldh, e, work, lwork, info )
+           IF ( info == 0 ) v(:,1:m) = vfull(:,1:m)
+           DEALLOCATE( vfull )
+        END IF
         !
      END IF
      !
